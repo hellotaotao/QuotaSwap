@@ -1,4 +1,4 @@
-import type { Commit, FileChange, OpenFile } from '../types'
+import type { Commit, FileChange, OpenFile, WorkingChange } from '../types'
 
 export const UNIT = '\x1f'
 export const RECORD = '\x1e'
@@ -60,6 +60,39 @@ export function parseNumstat(stdout: string): FileChange[] {
   }
 
   return files
+}
+
+// `git status --porcelain=v1 -z`: a file is `XY path\0`, a rename or copy
+// `XY new\0old\0`. Paths are relative to the repository's top.
+export function parseStatus(stdout: string): WorkingChange[] {
+  const parts = stdout.split('\0')
+  const changes: WorkingChange[] = []
+
+  for (let index = 0; index < parts.length; index += 1) {
+    const part = parts[index] ?? ''
+
+    if (part.length < 4 || part[2] !== ' ') {
+      continue
+    }
+
+    const code = part.slice(0, 2)
+    const path = part.slice(3)
+
+    if (/[RC]/.test(code)) {
+      changes.push({ path, oldPath: parts[index + 1] ?? null, code })
+      index += 1
+      continue
+    }
+
+    changes.push({ path, oldPath: null, code })
+  }
+
+  return changes
+}
+
+// The index's letter says the change is staged; `??` and `!!` are neither.
+export function isStaged(change: WorkingChange): boolean {
+  return change.code[0] !== ' ' && change.code[0] !== '?' && change.code[0] !== '!'
 }
 
 // `Code` under `format: 'diff'` reads hunks only, and a hunk cut in the middle

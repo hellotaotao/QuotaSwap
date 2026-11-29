@@ -8,6 +8,7 @@ import {
   hunksOf,
   parseLog,
   parseNumstat,
+  parseStatus,
   refLabel,
   refNames,
 } from '../hooks/parse'
@@ -31,6 +32,7 @@ const BAND = {
   component: 'AbovePrompt',
   props: {
     hasSurvey: false,
+    isCollapsed: false,
     isWorking: false,
     maxRows: 10,
     bodyColumns: 80,
@@ -54,7 +56,7 @@ const PATCH = [
   '',
 ].join('\n')
 
-function answer(argv: readonly string[]) {
+function answer(argv: readonly string[], status = '') {
   const ok = (stdout: string) => ({
     exitCode: 0,
     stdout,
@@ -62,6 +64,10 @@ function answer(argv: readonly string[]) {
     isStdoutTruncated: false,
     isStderrTruncated: false,
   })
+
+  if (argv.includes('status')) {
+    return ok(status)
+  }
 
   if (argv.includes('rev-parse')) {
     return ok('/code/app\n')
@@ -312,7 +318,101 @@ test('the band offers the pane only inside a repository', async ($, on) => {
   await ui.unmount()
 })
 
+// A session in a repository whose `git status` prints `world.status`, its
+// pane open, and the clock in the test's hands.
+async function startDirty($: Engine, on: On, world: { status: string; argvs: string[][] }) {
+  const clock = mock.clock(on, { now: 1793408843000 })
+
+  on('command.register', () => ({ value: { command: 'git-history' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('process.run', (_, e) => {
+    world.argvs.push([...e.argv])
+
+    return { value: answer(e.argv, world.status) }
+  })
+  on('ui.panes', () => ({
+    value: [
+      { id: 'git-history', title: 'Git history', isShown: true, isFocused: false, isPlaced: true },
+    ],
+  }))
+
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  return clock
+}
+
+test('the header says a clean repository is clean', async ($, on) => {
+  const world = { status: '', argvs: [] as string[][] }
+
+  await startDirty($, on, world)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /^Clean$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Button', key: 'changes' })).toBeUndefined()
+  await ui.unmount()
+
+  const status = world.argvs.find(argv => argv.includes('status'))
+  expect(status).toContain('--no-optional-locks')
+})
+
+test('uncommitted changes open into files and diffs, and go once committed', async ($, on) => {
+  const world = {
+    status: ' M app.ts\0?? notes.md\0R  new.ts\0old.ts\0',
+    argvs: [] as string[][],
+  }
+  const clock = await startDirty($, on, world)
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+
+    expect(await ui.find({ type: 'Text', text: /^Clean$/ })).toBeUndefined()
+    expect(await ui.find({ type: 'Text', text: /3 uncommitted changes/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^1 staged$/ })).toBeDefined()
+    expect(await ui.find({ type: 'Button', key: 'change-app.ts' })).toBeUndefined()
+
+    await ui.press({ key: 'changes' })
+    expect(await ui.find({ type: 'Button', key: 'change-app.ts' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /^old\.ts → new\.ts$/ })).toBeDefined()
+
+    await ui.press({ key: 'change-app.ts' })
+    expect((await ui.find({ type: 'Code' }))?.text).toBe('@@ -1 +1 @@\n-old\n+new')
+    await ui.press({ key: 'change-app.ts' })
+    expect(await ui.find({ type: 'Code' })).toBeUndefined()
+
+    await ui.press({ key: 'changes' })
+    expect(await ui.find({ type: 'Button', key: 'change-app.ts' })).toBeUndefined()
+    await ui.unmount()
+  }
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'changes' })
+  await ui.press({ key: 'change-notes.md' })
+  expect(await ui.find({ type: 'Code' })).toBeDefined()
+
+  const untracked = world.argvs.find(argv => argv.includes('--no-index'))
+  expect(untracked?.slice(-3)).toEqual(['--', '/dev/null', 'notes.md'])
+  const tracked = world.argvs.find(argv => argv.includes('diff') && argv.includes('HEAD'))
+  expect(tracked?.slice(-2)).toEqual(['--', 'app.ts'])
+  await ui.unmount()
+
+  world.status = ''
+  await clock.advance(5_000)
+
+  const after = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await after.find({ type: 'Text', text: /^Clean$/ })).toBeDefined()
+  expect(await after.find({ type: 'Code' })).toBeUndefined()
+  await after.unmount()
+})
+
 test('parsers read what git prints', () => {
+  expect(parseStatus(' M a.ts\0A  b.ts\0?? dir/\0R  new.ts\0old.ts\0UU c.ts\0')).toEqual([
+    { path: 'a.ts', oldPath: null, code: ' M' },
+    { path: 'b.ts', oldPath: null, code: 'A ' },
+    { path: 'dir/', oldPath: null, code: '??' },
+    { path: 'new.ts', oldPath: 'old.ts', code: 'R ' },
+    { path: 'c.ts', oldPath: null, code: 'UU' },
+  ])
+  expect(parseStatus('')).toEqual([])
   expect(parseLog(LOG)[0]?.subject).toBe('Fix the pane')
   expect(parseNumstat('1\t2\ta.ts\0-\t-\timg.png\0')).toEqual([
     { path: 'a.ts', oldPath: null, added: '1', deleted: '2' },

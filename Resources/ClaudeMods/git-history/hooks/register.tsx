@@ -1,13 +1,21 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { FileChange, OpenCommit, OpenFile, View } from '../types'
+import type {
+  FileChange,
+  OpenCommit,
+  OpenFile,
+  View,
+  WorkingChange,
+} from '../types'
 import {
   ago,
   clean,
   hunksOf,
+  isStaged,
   parseLog,
   parseNumstat,
+  parseStatus,
   refLabel,
   totals,
   UNIT,
@@ -18,6 +26,9 @@ const TITLE = 'Git history'
 const POLL_MS = 5_000
 const PAGE_SIZE = 100
 const MAX_FILES = 300
+// An open file whose diff is the work tree's against HEAD rather than a
+// commit's carries this in place of a sha.
+const WORKTREE = 'worktree'
 // Cells that line an open commit's text up with the subject in the row above.
 const DETAILS_INDENT = 9
 const LOG_FORMAT = ['%H', '%h', '%an', '%at', '%D', '%s'].join('%x1f') + '%x1e'
@@ -37,13 +48,15 @@ const INITIAL: View = {
   limit: PAGE_SIZE,
   opened: [],
   file: null,
+  changes: null,
+  isChangesOpen: false,
   isTurnedOn: true,
 }
 
 // Change the tag when View's fields change: it declines what an earlier
 // version stored, which outlives a reload.
 const view = atom({ plugin: 'git-history', key: 'view' } as const, INITIAL, {
-  shape: 'view-3',
+  shape: 'view-4',
 })
 
 let isPolling = false
@@ -66,13 +79,78 @@ async function git($: EngineInterface, args: readonly string[]) {
   return { isOk: exitCode === 0, stdout, stderr }
 }
 
+// What the work tree has against HEAD, staged or not: a new file against
+// nothing, a tracked one against HEAD, or against the empty index in a
+// repository with no commit yet.
+async function worktreePatch(
+  $: EngineInterface,
+  repo: string,
+  change: WorkingChange,
+): Promise<Pick<OpenFile, 'hunks' | 'isCut'>> {
+  if (change.path.endsWith('/')) {
+    return { hunks: '', isCut: false }
+  }
+
+  if (change.code === '??') {
+    // `--no-index` exits 1 when the two sides differ, as they always do here.
+    const patch = await git($, [
+      '-C',
+      repo,
+      'diff',
+      '--no-index',
+      '--no-ext-diff',
+      '--',
+      '/dev/null',
+      change.path,
+    ])
+
+    return hunksOf(patch.stdout)
+  }
+
+  const paths =
+    change.oldPath === null ? [change.path] : [change.oldPath, change.path]
+  const diff = (base: string) =>
+    git($, ['-C', repo, 'diff', '--no-ext-diff', base, '--', ...paths])
+  let patch = await diff('HEAD')
+
+  if (!patch.isOk) {
+    patch = await diff('--cached')
+  }
+
+  return hunksOf(patch.stdout)
+}
+
+// An open work-tree diff follows the file as it changes, and closes once the
+// file has nothing left to commit.
+async function refreshOpenChange($: EngineInterface) {
+  const { repo, changes, file } = await read($, view)
+
+  if (file?.sha !== WORKTREE) {
+    return
+  }
+
+  const change = changes?.find(one => one.path === file.path)
+  const fresh =
+    repo === null || change === undefined
+      ? null
+      : { ...file, ...(await worktreePatch($, repo, change)) }
+
+  if (JSON.stringify(fresh) !== JSON.stringify(file)) {
+    await update($, view, state =>
+      state.file?.sha === WORKTREE && state.file.path === file.path
+        ? { ...state, file: fresh }
+        : state,
+    )
+  }
+}
+
 async function refresh($: EngineInterface) {
   const current = await read($, view)
   const root = await git($, ['rev-parse', '--show-toplevel'])
   let fresh: Partial<View>
 
   if (root.isOk) {
-    const [branch, log] = await Promise.all([
+    const [branch, log, status] = await Promise.all([
       git($, ['symbolic-ref', '--short', '-q', 'HEAD']),
       git($, [
         'log',
@@ -80,6 +158,9 @@ async function refresh($: EngineInterface) {
         `--format=${LOG_FORMAT}`,
         ...(current.isAllBranches ? ['--all'] : []),
       ]),
+      // The poll runs every few seconds beside sessions that commit, so it
+      // leaves the index lock alone.
+      git($, ['--no-optional-locks', 'status', '--porcelain=v1', '-z']),
     ])
     const commits = log.isOk ? parseLog(log.stdout) : []
 
@@ -89,6 +170,7 @@ async function refresh($: EngineInterface) {
       commits: commits.slice(0, current.limit),
       hasMore: commits.length > current.limit,
       error: log.isOk ? null : clean(log.stderr).trim(),
+      changes: status.isOk ? parseStatus(status.stdout) : null,
     }
   } else {
     fresh = {
@@ -99,12 +181,15 @@ async function refresh($: EngineInterface) {
       error: 'This folder is not a git repository.',
       opened: [],
       file: null,
+      changes: null,
     }
   }
 
   if (JSON.stringify({ ...current, ...fresh }) !== JSON.stringify(current)) {
     await update($, view, state => ({ ...state, ...fresh }))
   }
+
+  await refreshOpenChange($)
 }
 
 // Why the mod is off, or null while it is on. No switch file means on, so a
@@ -283,6 +368,37 @@ async function toggleFile($: EngineInterface, sha: string, file: FileChange) {
   }
 }
 
+async function toggleChange($: EngineInterface, change: WorkingChange) {
+  lastTicket += 1
+  const ticket = lastTicket
+  const { repo, file: current } = await read($, view)
+
+  if (current?.sha === WORKTREE && current.path === change.path) {
+    await setOpenFile($, null)
+
+    return
+  }
+
+  if (repo === null) {
+    return
+  }
+
+  const patch = await worktreePatch($, repo, change)
+
+  if (ticket === lastTicket) {
+    await setOpenFile($, { sha: WORKTREE, path: change.path, ...patch })
+  }
+}
+
+async function toggleChanges($: EngineInterface) {
+  await update($, view, state => ({
+    ...state,
+    isChangesOpen: !state.isChangesOpen,
+    file:
+      state.isChangesOpen && state.file?.sha === WORKTREE ? null : state.file,
+  }))
+}
+
 async function showInDiffPane($: EngineInterface, sha: string) {
   try {
     const shown = await $.mcp.call('ccd_view', 'show_pane', {
@@ -358,6 +474,85 @@ export const register: Register = on => {
     }
 
     const now = await $.clock.now()
+    const diffOf = (open: OpenFile, path: string) =>
+      open.hunks === '' ? (
+        <Text dimColor>
+          {path.endsWith('/') ? 'A new folder.' : 'No text diff.'}
+        </Text>
+      ) : (
+        <Box flexDirection="column" marginBottom={1}>
+          <Code source={open.hunks} format="diff" path={path} />
+          {open.isCut && (
+            <Text dimColor>Diff cut short: it is too long to draw.</Text>
+          )}
+        </Box>
+      )
+    const changes = state.changes ?? []
+    const staged = changes.filter(isStaged).length
+    const status =
+      state.changes === null ? null : changes.length === 0 ? (
+        <Box flexShrink={0}>
+          <Text color="success" size="footnote">
+            Clean
+          </Text>
+        </Box>
+      ) : (
+        <Box alignItems="center" columnGap={1} flexShrink={0}>
+          <Text color="warning">●</Text>
+          <Button key="changes" plain onPress={() => toggleChanges($)}>
+            <Text>
+              {`${state.isChangesOpen ? '▾' : '▸'} ${changes.length} uncommitted ${
+                changes.length === 1 ? 'change' : 'changes'
+              }`}
+            </Text>
+          </Button>
+          {staged > 0 && (
+            <Text dimColor size="footnote">
+              {staged} staged
+            </Text>
+          )}
+        </Box>
+      )
+    const changeList = (
+      <Box flexDirection="column" marginBottom={1} rowGap="xs">
+        {changes.slice(0, MAX_FILES).map(change => {
+          const path = clean(change.path)
+          const open =
+            state.file?.sha === WORKTREE && state.file.path === change.path
+              ? state.file
+              : null
+
+          return (
+            <Box key={`change-row-${change.path}`} flexDirection="column">
+              <Box alignItems="center" columnGap={1}>
+                <Box flexShrink={0}>
+                  <Text dimColor mono>
+                    {change.code}
+                  </Text>
+                </Box>
+                <Box flexShrink={1} minWidth={0} overflow="hidden">
+                  <Button
+                    key={`change-${change.path}`}
+                    plain
+                    onPress={() => toggleChange($, change)}
+                  >
+                    <Text wrap="truncate-start">
+                      {change.oldPath === null
+                        ? path
+                        : `${clean(change.oldPath)} → ${path}`}
+                    </Text>
+                  </Button>
+                </Box>
+              </Box>
+              {open !== null && diffOf(open, path)}
+            </Box>
+          )
+        })}
+        {changes.length > MAX_FILES && (
+          <Text dimColor>{changes.length - MAX_FILES} more files.</Text>
+        )}
+      </Box>
+    )
     const details = (commit: OpenCommit) => {
       const { added, deleted } = totals(commit.files)
       const count = commit.files.length
@@ -409,23 +604,7 @@ export const register: Register = on => {
                     </Text>
                   </Box>
                 </Box>
-                {open !== null &&
-                  (open.hunks === '' ? (
-                    <Text dimColor>No text diff.</Text>
-                  ) : (
-                    <Box flexDirection="column" marginBottom={1}>
-                      <Code
-                        source={open.hunks}
-                        format="diff"
-                        path={clean(file.path)}
-                      />
-                      {open.isCut && (
-                        <Text dimColor>
-                          Diff cut short: it is too long to draw.
-                        </Text>
-                      )}
-                    </Box>
-                  ))}
+                {open !== null && diffOf(open, clean(file.path))}
               </Box>
             )
           })}
@@ -450,7 +629,10 @@ export const register: Register = on => {
               await refresh($)
             }}
           />
+          <Box flexGrow={1} />
+          {status}
         </Box>
+        {state.isChangesOpen && changes.length > 0 && changeList}
         {state.error !== null && <Text dimColor>{state.error}</Text>}
         <Box flexDirection="column" rowGap="xs">
           {state.commits.map(one => {
