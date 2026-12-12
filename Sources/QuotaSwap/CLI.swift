@@ -164,6 +164,9 @@ enum Entry {
         if args.first == "render-preview", args.count == 2 {
             exit(MainActor.assumeIsolated { PreviewRenderer.render(to: args[1]) })
         }
+        if args.first == "render-menubar", args.count == 2 {
+            exit(MainActor.assumeIsolated { PreviewRenderer.renderMenuBar(to: args[1]) })
+        }
         #endif
         QuotaSwapApp.main()
     }
