@@ -20,8 +20,10 @@ struct MenuLabel: View {
         if model.blocked {
             Image(systemName: "exclamationmark.triangle")
         } else if let usage = model.currentRow?.usage {
-            Text("5h \(percent(usage.fiveHour?.utilization)) · Wk \(percent(usage.sevenDay?.utilization))")
-                .monospacedDigit()
+            // Redrawn whenever the model changes, at least every 5 minutes, so the ticks keep up.
+            let lines = MenuBarGauge.lines(usage)
+            Image(nsImage: MenuBarGauge.image(lines))
+                .accessibilityLabel(MenuBarGauge.accessibilityText(lines))
         } else {
             Image(systemName: "person.2.circle")
         }
@@ -413,6 +415,58 @@ enum PreviewRenderer {
         guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,
               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return 1 }
         return (try? png.write(to: URL(fileURLWithPath: path))) == nil ? 1 : 0
+    }
+
+    /// `QuotaSwap render-menubar out.png`: the menu bar label in sample states, on a light
+    /// and a dark menu bar, at 4x. A template image is tinted the way the menu bar tints it.
+    static func renderMenuBar(to path: String) -> Int32 {
+        let samples: [[MenuBarGauge.Line]] = [
+            [.init(title: "5h", used: 18, elapsed: 0.16), .init(title: "Wk", used: 24, elapsed: 0.70)],
+            [.init(title: "5h", used: 86, elapsed: 0.24), .init(title: "Wk", used: 31, elapsed: 0.39)],
+            [.init(title: "5h", used: 100, elapsed: 0.86), .init(title: "Wk", used: 47, elapsed: 0.56)],
+            [.init(title: "5h", used: 8, elapsed: 0.07), .init(title: "Wk", used: 91, elapsed: 0.79)],
+            [.init(title: "5h", used: 0, elapsed: nil), .init(title: "Wk", used: nil, elapsed: nil)],
+        ]
+        let images = samples.map(MenuBarGauge.image)
+        let scale: CGFloat = 4, pad: CGFloat = 8
+        let cell = NSSize(width: (images.map(\.size.width).max() ?? 0) + pad * 2, height: MenuBarGauge.height + pad)
+        let size = NSSize(width: cell.width * 2, height: cell.height * CGFloat(images.count))
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale),
+                                         pixelsHigh: Int(size.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
+                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0, bitsPerPixel: 0) else { return 1 }
+        rep.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        for (col, appearance) in [NSAppearance.Name.aqua, .darkAqua].enumerated() {
+            let dark = appearance == .darkAqua
+            let background = dark ? NSColor(white: 0.14, alpha: 1) : NSColor(white: 0.92, alpha: 1)
+            background.setFill()
+            NSRect(x: cell.width * CGFloat(col), y: 0, width: cell.width, height: size.height).fill()
+            for (row, image) in images.enumerated() {
+                let origin = NSPoint(x: cell.width * CGFloat(col) + pad,
+                                     y: size.height - cell.height * CGFloat(row + 1) + pad / 2)
+                NSAppearance(named: appearance)!.performAsCurrentDrawingAppearance {
+                    tinted(image, dark: dark).draw(at: origin, from: .zero, operation: .sourceOver, fraction: 1)
+                }
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        for (image, lines) in zip(images, samples) {
+            print("\(MenuBarGauge.accessibilityText(lines)): \(image.size.width)x\(image.size.height) pt, template: \(image.isTemplate)")
+        }
+        guard let png = rep.representation(using: .png, properties: [:]) else { return 1 }
+        return (try? png.write(to: URL(fileURLWithPath: path))) == nil ? 1 : 0
+    }
+
+    private static func tinted(_ image: NSImage, dark: Bool) -> NSImage {
+        guard image.isTemplate else { return image }
+        return NSImage(size: image.size, flipped: false) { rect in
+            image.draw(in: rect)
+            (dark ? NSColor.white : NSColor.black).withAlphaComponent(0.85).set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
     }
 }
 #endif

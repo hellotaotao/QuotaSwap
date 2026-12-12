@@ -1,0 +1,16 @@
+name: tmp build check
+on: push
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift --version
+      - run: swift build
+      - run: swift run QuotaSwap render-menubar menubar.png
+      - run: swift run QuotaSwap render-preview preview.png
+      - run: swift build -c release --arch arm64 --arch x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: renders
+          path: "*.png"
