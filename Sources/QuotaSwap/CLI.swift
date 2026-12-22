@@ -1,7 +1,7 @@
 import Foundation
 
 enum CLI {
-    static let commands: Set<String> = ["list", "usage", "doctor", "use", "save", "add", "rename", "sync", "autostart", "git-history", "help", "--help", "-h"]
+    static let commands: Set<String> = ["list", "usage", "doctor", "use", "save", "add", "rename", "sync", "autostart", "git-history", "claude-command", "help", "--help", "-h"]
 
     static let help = """
     QuotaSwap: switch the Claude desktop app between accounts and watch their usage.
@@ -17,6 +17,9 @@ enum CLI {
       quotaswap sync [--dry-run]     merge Code session lists across accounts
       quotaswap autostart [on|off]   show or change whether QuotaSwap opens at login
       quotaswap git-history [on|off] show or change the Git history button in Claude Code
+      quotaswap claude-command       which account the claude command in Terminal uses
+      quotaswap claude-command ACCOUNT    sign only the claude command in to ACCOUNT
+      quotaswap claude-command on|off     whether switching accounts also switches it
     """
 
     static func run(_ args: [String]) -> Int32 {
@@ -43,6 +46,17 @@ enum CLI {
                 guard GitHistoryMod.isAvailable else { throw QSError(describeGitHistory()) }
                 try GitHistoryMod.set(args[1] == "on", log: log)
                 print(describeGitHistory())
+            case ("claude-command", 1):
+                CLILogin.capture()
+                print(describeCommand() ?? "claude command: not signed in on this Mac")
+            case ("claude-command", 2) where ["on", "off"].contains(args[1]):
+                CLILogin.isOn = args[1] == "on"
+                print("switching accounts \(CLILogin.isOn ? "also switches" : "leaves alone") the claude command")
+            case ("claude-command", 2):
+                let target = try Profiles.resolve(args[1])
+                guard CLILogin.isOn else { throw QSError("Switching the claude command is off; turn it on with: quotaswap claude-command on") }
+                try CLILogin.switchTo(target, log: log)
+                print(describeCommand() ?? "claude command: not signed in on this Mac")
             case ("sync", 1), ("sync", 2):
                 let dryRun = args.count == 2 && args[1] == "--dry-run"
                 if args.count == 2 && !dryRun { print(help); return 2 }
@@ -92,6 +106,20 @@ enum CLI {
            let cfg = try? ClaudeConfig.read(), ClaudeConfig.isSignedIn(cfg) {
             print("  signed in now: \(EmailDetector.email(for: current) ?? current) (not saved)")
         }
+        if let line = describeCommand() { print(line) }
+    }
+
+    /// Which account the `claude` command uses, or nil where it isn't signed in.
+    private static func describeCommand() -> String? {
+        switch CLILogin.state() {
+        case .absent: return nil
+        case .unsupported(let reason): return "claude command: can't be switched, \(reason)"
+        case .signedIn(let uuid):
+            let who = Profiles.forUUID(uuid).map { $0.email ?? $0.name } ?? "an account that isn't saved (\(uuid))"
+            let saved = Profiles.all().filter { CLILogin.hasSaved($0.uuid) }.map { $0.email ?? $0.name }
+            return "claude command: signed in as \(who); switches to: \(saved.isEmpty ? "none yet" : saved.joined(separator: ", "))"
+                + (CLILogin.isOn ? "" : " (switching it is off)")
+        }
     }
 
     private static func usage() {
@@ -138,6 +166,7 @@ enum CLI {
         for r in results { print("\(r.ok ? "ok  " : "FAIL") \(r.name.padding(toLength: 18, withPad: " ", startingAt: 0)) \(r.detail)") }
         let ok = results.allSatisfy(\.ok)
         print(ok ? "all checks passed" : "some checks failed; switching is disabled until QuotaSwap is updated")
+        if let line = describeCommand() { print(line) }
         return ok ? 0 : 1
     }
 

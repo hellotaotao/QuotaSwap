@@ -137,6 +137,7 @@ enum Accounts {
         try FS.remove(dir)
         try FS.fm.moveItem(atPath: tmp, toPath: dir)
         log("saved \(Profile(name: name, meta: meta).label)")
+        CLILogin.capture()
     }
 
     static func restore(_ profile: Profile) throws {
@@ -225,6 +226,16 @@ enum Accounts {
         syncSessions(log: log)
         try restore(target)
         log("switched to \(target.label)")
+        switchCommand(to: target, log: log)
+    }
+
+    /// The `claude` command follows the app; a failure there never undoes the app's switch.
+    static func switchCommand(to target: Profile, log: Log) {
+        do {
+            try CLILogin.switchTo(target, log: log)
+        } catch {
+            log("warning: the claude command was not switched: \(error.localizedDescription)")
+        }
     }
 
     static func add(log: Log) throws {

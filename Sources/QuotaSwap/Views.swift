@@ -45,6 +45,20 @@ struct MenuContent: View {
             ForEach(model.rows) { row in
                 AccountRow(row: row, model: model)
             }
+            if let other = model.commandOtherAccount, let current = model.currentRow?.profile {
+                CommandNotice(other: model.rows.first { $0.profile.uuid == other }?.profile.email ?? "an account that isn't saved here",
+                              target: current.email ?? current.name,
+                              hasSaved: model.command.saved.contains(current.uuid ?? ""),
+                              disabled: model.busy != nil,
+                              switchIt: { model.perform(.switchCommand(current.name)) },
+                              signIn: { model.signInCommand() })
+            }
+            if model.switchesCommand, case .unsupported(let reason) = model.command.state {
+                Notice(color: .orange) {
+                    Text("QuotaSwap can't switch the claude command: \(reason). Switching Claude still works.")
+                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
+            }
             if let busy = model.busy {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -57,6 +71,12 @@ struct MenuContent: View {
             Toggle("Open at login", isOn: Binding(get: { model.loginItem == .on }, set: { model.setOpenAtLogin($0) }))
                 .toggleStyle(.checkbox)
                 .font(.callout)
+            if model.command.state != .absent {
+                Toggle("Switch the claude command too", isOn: Binding(get: { model.switchesCommand }, set: { model.setSwitchesCommand($0) }))
+                    .toggleStyle(.checkbox)
+                    .font(.callout)
+                    .help("When you switch accounts, the claude command in Terminal signs in to the same account")
+            }
             if let showGitHistory = model.showGitHistory {
                 Toggle("Show Git history button in Claude", isOn: Binding(get: { showGitHistory }, set: { model.setShowGitHistory($0) }))
                     .toggleStyle(.checkbox)
@@ -357,6 +377,36 @@ struct UnsavedNotice: View {
     }
 }
 
+/// Shown when the `claude` command in Terminal uses another account than Claude.
+struct CommandNotice: View {
+    let other: String
+    let target: String
+    let hasSaved: Bool
+    let disabled: Bool
+    let switchIt: () -> Void
+    let signIn: () -> Void
+
+    var body: some View {
+        Notice(color: .accentColor) {
+            Text("The claude command is signed in as \(other)")
+                .font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+            if hasSaved {
+                Button("Switch it to \(target)", action: switchIt)
+                    .buttonStyle(.borderedProminent).controlSize(.small)
+                    .disabled(disabled)
+                    .padding(.top, 2)
+            } else {
+                Text("Sign it in once as \(target) in Terminal. After that it switches along with Claude.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button("Sign in in Terminal…", action: signIn)
+                    .buttonStyle(.borderedProminent).controlSize(.small)
+                    .disabled(disabled)
+                    .padding(.top, 2)
+            }
+        }
+    }
+}
+
 struct Notice<Content: View>: View {
     let color: Color
     @ViewBuilder let content: Content
@@ -406,6 +456,10 @@ enum PreviewRenderer {
                        confirm: "Continue", action: {}, cancel: {})
             UnsavedNotice(account: "new@example.com", confirming: false, disabled: false, ask: {}, confirm: {}, cancel: {})
             UnsavedNotice(account: "new@example.com", confirming: true, disabled: false, ask: {}, confirm: {}, cancel: {})
+            CommandNotice(other: "alice@example.com", target: "bob@example.com", hasSaved: false, disabled: false,
+                          switchIt: {}, signIn: {})
+            CommandNotice(other: "alice@example.com", target: "bob@example.com", hasSaved: true, disabled: false,
+                          switchIt: {}, signIn: {})
         }
         .padding(14)
         .frame(width: 340)

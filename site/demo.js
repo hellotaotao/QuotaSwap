@@ -12,7 +12,7 @@ const accounts = [
     five: { used: 0, elapsed: null }, week: { used: 88, elapsed: 0.79 } },
 ];
 
-const state = { current: "a", pending: null, busy: null, openAtLogin: false, gitHistory: true };
+const state = { current: "a", pending: null, busy: null, openAtLogin: false, switchCommand: true, gitHistory: true };
 
 const panel = document.getElementById("panel");
 const statusItem = document.getElementById("status-item");
@@ -81,6 +81,7 @@ function render(focusSelector) {
     ${accounts.map(account).join("")}
     ${busy}
     <label class="p-login"><input type="checkbox" data-login${state.openAtLogin ? " checked" : ""}>Open at login</label>
+    <label class="p-option"><input type="checkbox" data-switch-command${state.switchCommand ? " checked" : ""}>Switch the claude command too</label>
     <label class="p-option"><input type="checkbox" data-git-history${state.gitHistory ? " checked" : ""}>Show Git history button in Claude</label>
     <div class="p-footer"><span>Add account…</span><span>Quit</span></div>`;
   const current = accounts.find((a) => a.id === state.current);
@@ -108,13 +109,16 @@ panel.addEventListener("click", (event) => {
       state.busy = null;
       state.current = next.id;
       render(`[data-use="${previous}"]`);
-      hint.textContent = `Switched. The menu bar now shows ${next.email}'s usage.`;
+      hint.textContent = state.switchCommand
+        ? `Switched Claude and the claude command. The menu bar now shows ${next.email}'s usage.`
+        : `Switched. The menu bar now shows ${next.email}'s usage.`;
     }, 1200);
   }
 });
 
 panel.addEventListener("change", (event) => {
   if (event.target.matches("[data-login]")) state.openAtLogin = event.target.checked;
+  if (event.target.matches("[data-switch-command]")) state.switchCommand = event.target.checked;
   if (event.target.matches("[data-git-history]")) state.gitHistory = event.target.checked;
 });
 

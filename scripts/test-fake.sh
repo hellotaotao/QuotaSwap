@@ -1,7 +1,8 @@
 #!/bin/bash
 # End-to-end test of the CLI against a fake Claude directory. Never touches
-# the real Claude app, keychain or snapshots. Needs python3 with `cryptography`
-# to forge Chromium-style encrypted cookies.
+# the real Claude app, keychain or snapshots: the claude command's sign-in lives
+# in a throwaway keychain file under test-only item names. Needs python3 with
+# `cryptography` to forge Chromium-style encrypted cookies.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 swift build -q || exit 1
@@ -12,7 +13,13 @@ export QUOTASWAP_CLAUDE_DIR="$T/claude" QUOTASWAP_STORE="$T/store" \
        QUOTASWAP_CLI_CONFIG="$T/cli.json" QUOTASWAP_PROJECTS_DIR="$T/projects" \
        QUOTASWAP_SAFE_STORAGE_PASSWORD="fake-password" QUOTASWAP_CLAUDE_HOME="$T/dot-claude" \
        QUOTASWAP_MODS_DIR="$PWD/Resources/ClaudeMods" QUOTASWAP_DEFAULTS="$T/defaults"
-trap 'rm -rf "$T"' EXIT
+K="$T/test.keychain-db"
+export QUOTASWAP_KEYCHAIN="$K" QUOTASWAP_CLI_SERVICE="QuotaSwap-test claude credentials" \
+       QUOTASWAP_CLI_SAVED_SERVICE="QuotaSwap-test saved sign-in"
+SEARCH=$(security list-keychains -d user | xargs)
+security create-keychain -p test "$K" && security set-keychain-settings "$K"
+security list-keychains -d user -s $SEARCH  # keep the throwaway keychain out of the search list
+trap 'security delete-keychain "$K" 2>/dev/null; rm -rf "$T"' EXIT
 UA=aaaaaaaa-0000-4000-8000-000000000001
 UB=bbbbbbbb-0000-4000-8000-000000000002
 OA=11111111-0000-4000-8000-00000000000a
@@ -65,7 +72,7 @@ mk_session "$SA" s1 100 false c1; mk_session "$SA" s2 200 true c2; mk_session "$
 mk_session "$SB" s3 150 false c4; mk_session "$SB" shared 999 false c3; mk_session "$SB" gone 50 false c5
 echo 1 > "$SA/deleted_gone"
 touch "$T/projects/-Users-x-proj/c3.jsonl"
-echo "{\"oauthAccount\":{\"accountUuid\":\"$UA\",\"emailAddress\":\"alice@example.com\"}}" > "$T/cli.json"
+printf '{\n  "numStartups": 3,\n  "oauthAccount": {\n    "accountUuid": "%s",\n    "emailAddress": "alice@example.com"\n  },\n  "zeta": "caf\xc3\xa9"\n}\n' "$UA" > "$T/cli.json"
 echo "{\"oauthAccount\":{\"accountUuid\":\"$UB\",\"emailAddress\":\"bob@example.com\"}}" \
     > "$T/claude/local-agent-mode-sessions/$UB/$OB/local_x/.claude/.claude.json"
 fake_login "$UA" A1 "$OA"
@@ -112,6 +119,57 @@ if grep -qE "No saved claude.ai session|organization id|Decryption|not v10" <<<"
 else
     expect "usage decrypts saved cookies and reaches claude.ai" "HTTP [0-9]+|Network error" "$out"; echo "$out" | sed "s/^/     > /"
 fi
+
+# --- the claude command ---
+# cli_login UUID TOKEN EMAIL: what `claude auth login` leaves behind; MCP sign-ins share the item
+cli_login() {
+    security add-generic-password -U -a "$USER" -s "$QUOTASWAP_CLI_SERVICE" -w "$(python3 -I - "$1" "$2" "$3" "$EXTRA" <<'EOF'
+import json, sys
+uuid, token, email, extra = sys.argv[1:]
+item = {"claudeAiOauth": {"accessToken": "a-" + token, "refreshToken": "r-" + token, "expiresAt": 1,
+                          "accountUuid": uuid, "organizationUuid": "org-" + token[0]}, "mcpOAuth": {"srv": {"accessToken": "m1"}}}
+item.update(json.loads(extra or "{}"))
+print(json.dumps(item))
+EOF
+)" "$K"
+    [ -z "$3" ] || python3 -I - "$T/cli.json" "$1" "$3" <<'EOF'
+import json, sys
+p, uuid, email = sys.argv[1:]
+d = json.load(open(p))
+d["oauthAccount"] = {"accountUuid": uuid, "emailAddress": email}
+open(p, "w").write(json.dumps(d, indent=2, ensure_ascii=False) + "\n")
+EOF
+}
+cli_token() { security find-generic-password -a "$USER" -s "$QUOTASWAP_CLI_SERVICE" -w "$K" | python3 -I -c "import json,sys; d=json.load(sys.stdin); print(d['claudeAiOauth']['accessToken'], d.get('mcpOAuth',{}).get('srv',{}).get('accessToken'))"; }
+cli_email() { python3 -I -c "import json,sys; print(json.load(open(sys.argv[1]))['oauthAccount']['emailAddress'])" "$T/cli.json"; }
+
+out=$("$BIN" list 2>&1); grep -q "claude command" <<<"$out" && bad "list skips a claude command that isn't signed in" || pass "list skips a claude command that isn't signed in"
+EXTRA="" cli_login "$UA" A1 alice@example.com
+out=$("$BIN" list 2>&1); expect "list shows the claude command's account" "claude command: signed in as alice@example.com; switches to: none yet" "$out"
+out=$("$BIN" use B 2>&1); expect "an account without its own sign-in leaves the claude command alone" "claude command stays signed in as alice@example.com; sign it in once as bob@example.com" "$out"
+[ "$(cli_token)" = "a-A1 m1" ] && pass "the claude command still has alice's sign-in" || bad "the claude command still has alice's sign-in ($(cli_token))"
+EXTRA="" cli_login "$UB" B1 bob@example.com   # signing bob in to the claude command once
+out=$("$BIN" use A 2>&1); expect "switching back signs the claude command in as alice" "signed the claude command in as alice@example.com" "$out"
+[ "$(cli_token)" = "a-A1 m1" ] && pass "alice's sign-in restored and MCP sign-ins kept" || bad "alice's sign-in restored and MCP sign-ins kept ($(cli_token))"
+[ "$(cli_email)" = alice@example.com ] && pass "oauthAccount follows" || bad "oauthAccount follows ($(cli_email))"
+python3 -I - "$T/cli.json" <<'EOF' && pass "the rest of ~/.claude.json kept its order and formatting" || bad "the rest of ~/.claude.json kept its order and formatting"
+import json, sys
+text = open(sys.argv[1]).read()
+d = json.loads(text)
+assert list(d) == ["numStartups", "oauthAccount", "zeta"], list(d)
+assert text == json.dumps(d, indent=2, ensure_ascii=False) + "\n", "formatting changed"
+EOF
+out=$("$BIN" list 2>&1); expect "both accounts now switch the claude command" "switches to: alice@example.com, bob@example.com" "$out"
+EXTRA="" cli_login "$UA" A2 ""   # claude refreshed alice's token
+"$BIN" use B >/dev/null 2>&1
+[ "$(cli_token)" = "a-B1 m1" ] && [ "$(cli_email)" = bob@example.com ] && pass "switching to bob signs the claude command in as bob" || bad "switching to bob signs the claude command in as bob ($(cli_token))"
+"$BIN" use A >/dev/null 2>&1
+[ "$(cli_token)" = "a-A2 m1" ] && pass "the refreshed token was kept" || bad "the refreshed token was kept ($(cli_token))"
+EXTRA='{"keychainOverflow": {"slot": "a", "key": "k"}}' cli_login "$UA" A3 ""
+out=$("$BIN" use B 2>&1); expect "a split keychain item is left alone" "claude command was left alone: its sign-in is split" "$out"
+[ "$(cli_token)" = "a-A3 m1" ] && pass "the split item is unchanged" || bad "the split item is unchanged ($(cli_token))"
+"$BIN" use A >/dev/null 2>&1
+EXTRA="" cli_login "$UA" A2 ""
 
 # A layout change must block writes and leave state untouched.
 python3 -I -c "import json,sys; p=sys.argv[1]; c=json.load(open(p)); c['oauth:tokenCacheV3']='x'; json.dump(c,open(p,'w'))" "$T/claude/config.json"

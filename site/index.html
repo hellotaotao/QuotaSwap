@@ -81,6 +81,10 @@
         <p>Each account shows how much of its 5-hour and weekly limit is used and when each resets, refreshed every five minutes. The menu bar shows the account you're signed in to, so you know when it's time to switch.</p>
       </div>
       <div class="feature">
+        <h3>The <code>claude</code> command comes along</h3>
+        <p>Switching also signs the <code>claude</code> command in Terminal in to the same account. Each account signs in to it once, and QuotaSwap keeps that sign-in from then on. Sign-ins to MCP servers stay as they are.</p>
+      </div>
+      <div class="feature">
         <h3>Git history beside your Code chat</h3>
         <p>QuotaSwap adds a Git history button above the prompt in Claude Code. It opens the project's commits in a pane next to the chat: click a commit for its message and changed files, click a file for its diff. Untick <em>Show Git history button in Claude</em> in the menu and the button leaves every open session within seconds.</p>
       </div>
@@ -128,6 +132,7 @@
           <p>Click <em>Use account</em> next to any account. Claude restarts signed in to it, with all your Code sessions.</p>
         </li>
       </ol>
+      <p class="note">Use the <code>claude</code> command in Terminal? Sign each account in to it once. When the command uses a different account from Claude, the menu says so; click <em>Sign in in Terminal</em> and finish in your browser. After that, switching moves the command too.</p>
       <p class="note">The first time QuotaSwap reads usage, macOS asks whether it may use the "Claude Safe Storage" keychain item. QuotaSwap needs it to read Claude's session cookie on your Mac. Choose <em>Always Allow</em> and you won't be asked again.</p>
     </section>
 
@@ -142,6 +147,9 @@
           <tr><td>A saved login for each account, still encrypted by Claude</td><td><code>~/Library/Application Support/Claude-accounts</code></td></tr>
           <tr><td>Each account's list of Code sessions, merged on every switch</td><td><code>~/Library/Application Support/Claude/claude-code-sessions</code></td></tr>
           <tr><td>Session transcripts, shared by all accounts and never modified</td><td><code>~/.claude/projects</code></td></tr>
+          <tr><td>A copy of each account's sign-in to the <code>claude</code> command</td><td>Login keychain, "QuotaSwap: claude command sign-in"</td></tr>
+          <tr><td>The <code>claude</code> command's current sign-in; MCP server sign-ins in the same item are left alone</td><td>Login keychain, "Claude Code-credentials"</td></tr>
+          <tr><td>The <code>claude</code> command's account details; the rest of the file is left as it is</td><td><code>~/.claude.json</code></td></tr>
           <tr><td>The Git history mod for Claude Code and its on/off switch</td><td><code>~/.claude/plugins/marketplaces/quotaswap</code></td></tr>
           <tr><td>Two entries that load the mod; the rest of the file is left as it is</td><td><code>~/.claude/settings.json</code></td></tr>
         </tbody>
@@ -161,7 +169,7 @@
       </details>
       <details>
         <summary>Does it switch the Claude Code command-line tool too?</summary>
-        <p>No. QuotaSwap switches the Claude desktop app, including its Code tab. The <code>claude</code> command in your terminal keeps its own login.</p>
+        <p>Yes, once each account has signed in to it. The command can't share the desktop app's sign-in, because refreshing a token retires the one before it and the two would keep signing each other out. So each account signs in to <code>claude</code> once, and QuotaSwap switches it along with Claude from then on. Sessions that are already running move over the next time they renew their sign-in. Untick <em>Switch the claude command too</em> to keep the command on one account.</p>
       </details>
       <details>
         <summary>Can it start when I log in?</summary>

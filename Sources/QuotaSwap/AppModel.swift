@@ -13,8 +13,15 @@ final class AppModel: ObservableObject {
 
     enum Action: Equatable {
         case switchTo(String)
+        case switchCommand(String)  // the claude command only; the app keeps running
         case save
         case add
+    }
+
+    /// What the `claude` command in Terminal is signed in as.
+    struct CommandStatus: Equatable {
+        var state: CLILogin.State = .absent
+        var saved: Set<String> = []  // accounts QuotaSwap holds the command's sign-in for
     }
 
     @Published private(set) var rows: [Row] = []
@@ -25,6 +32,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var busy: String?
     @Published private(set) var loginItem = LoginItem.state
     @Published private(set) var showGitHistory: Bool?  // nil without Claude Code on this Mac
+    @Published private(set) var command = CommandStatus()
+    @Published private(set) var switchesCommand = CLILogin.isOn
     @Published var message: String?
     @Published var pending: Action?
 
@@ -49,6 +58,7 @@ final class AppModel: ObservableObject {
         guard busy == nil else { return }
         reloadLocal()
         runSelfCheck(force: force)
+        refreshCommand()
         if force || Date().timeIntervalSince(lastUsageFetch) > 5 { refreshUsage() }
     }
 
@@ -70,6 +80,33 @@ final class AppModel: ObservableObject {
     private func applySelfCheck(_ failed: [CheckResult]) {
         failedChecks = failed
         selfCheckRunning = false
+    }
+
+    private var commandRunning = false
+
+    /// Picks up a sign-in made in Terminal and notes which account the command uses. A few
+    /// calls to /usr/bin/security, so it runs off the main thread like the self-check.
+    private func refreshCommand() {
+        guard !commandRunning else { return }
+        commandRunning = true
+        Task.detached { [weak self] in
+            CLILogin.capture()
+            let status = CommandStatus(state: CLILogin.state(),
+                                       saved: Set(Profiles.all().compactMap(\.uuid).filter(CLILogin.hasSaved)))
+            await self?.applyCommand(status)
+        }
+    }
+
+    private func applyCommand(_ status: CommandStatus) {
+        command = status
+        commandRunning = false
+    }
+
+    /// The account the command is signed in as, when switching is on and it is not the app's.
+    var commandOtherAccount: String? {
+        guard switchesCommand, case .signedIn(let uuid) = command.state, let current = currentRow,
+              uuid != current.profile.uuid else { return nil }
+        return uuid
     }
 
     /// Opening the menu is a request for current numbers, so refresh unless that just happened.
@@ -153,11 +190,21 @@ final class AppModel: ObservableObject {
         showGitHistory = GitHistoryMod.isOn
     }
 
+    func setSwitchesCommand(_ on: Bool) {
+        CLILogin.isOn = on
+        switchesCommand = on
+    }
+
+    func signInCommand() {
+        do { try CLILogin.openSignIn(email: currentRow?.profile.email) } catch { message = error.localizedDescription }
+    }
+
     func perform(_ action: Action) {
         pending = nil
         message = nil
         switch action {
         case .switchTo(let name): busy = "Switching to \(rows.first { $0.id == name }?.profile.email ?? name) ..."
+        case .switchCommand(let name): busy = "Switching the claude command to \(rows.first { $0.id == name }?.profile.email ?? name) ..."
         case .save: busy = "Saving the signed-in account ..."
         case .add: busy = "Signing Claude out locally ..."
         }
@@ -169,6 +216,9 @@ final class AppModel: ObservableObject {
                 case .switchTo(let name):
                     guard let profile = Profiles.load(name) else { throw QSError("Account '\(name)' no longer exists.") }
                     try Accounts.use(profile, log: lines.append)
+                case .switchCommand(let name):
+                    guard let profile = Profiles.load(name) else { throw QSError("Account '\(name)' no longer exists.") }
+                    try CLILogin.switchTo(profile, log: lines.append)
                 case .save:
                     try Accounts.save(name: nil, log: lines.append)
                 case .add:
@@ -187,7 +237,12 @@ final class AppModel: ObservableObject {
         case .add: return "Sign in to the new account in Claude, then come back here to save it."
         case .switchTo(let name):
             let who = Profiles.load(name).map { $0.email ?? $0.name } ?? name
-            return log.contains { $0.contains("already signed in") } ? "\(who) is already active." : "Switched to \(who)."
+            if log.contains(where: { $0.contains("already signed in") }) { return "\(who) is already active." }
+            return log.contains { $0.contains("signed the claude command in") }
+                ? "Switched to \(who) in Claude and in the claude command." : "Switched to \(who)."
+        case .switchCommand(let name):
+            let who = Profiles.load(name).map { $0.email ?? $0.name } ?? name
+            return "The claude command is now signed in as \(who). Sessions already running follow when they next renew their sign-in."
         case .save:
             let who = Profiles.forUUID(ClaudeConfig.currentUUID()).map { $0.email ?? $0.name } ?? "the account"
             return "Saved \(who)."
