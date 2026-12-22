@@ -113,6 +113,23 @@ out=$("$BIN" use zzz 2>&1); expect "unknown account is rejected" "No saved accou
 out=$("$BIN" rename alice A 2>&1); expect "rename" "renamed 'alice' -> 'A' \(alice@example.com\)" "$out"
 out=$("$BIN" sync --dry-run 2>&1); expect "sync is idempotent" "nothing to do" "$out"
 
+# Background sync: alice is signed in, so only bob's list may change.
+mk_session "$SA" live 1000 true c6; mk_session "$SA" s1 1100 false c1
+mk_session "$SB" bobnew 1200 false c7
+rm "$SA/local_s3.json"; echo 1 > "$SA/deleted_s3"
+printf '{"sessionId":"local_half' > "$SA/local_half.json"
+sum_a() { (cd "$SA" && find . -type f -exec shasum {} + | sort); }
+out=$("$BIN" sync --background 2>&1); expect "background sync stops when the self-check fails" "Self-check failed" "$out"
+rm "$SA/local_half.json"; before=$(sum_a)
+out=$("$BIN" sync --background 2>&1); expect "background sync copies to the other account" "4 changes copied" "$out"
+[ "$before" = "$(sum_a)" ] && pass "the signed-in account's list is untouched" || bad "the signed-in account's list is untouched"
+cmp -s "$SA/local_live.json" "$SB/local_live.json" && cmp -s "$SA/local_s1.json" "$SB/local_s1.json" \
+    && pass "new and updated sessions reach the other account" || bad "new and updated sessions reach the other account"
+[ -f "$SB/deleted_s3" ] && [ ! -f "$SB/local_s3.json" ] && [ -f "$SB/local_bobnew.json" ] \
+    && pass "deletions reach it and its own sessions stay" || bad "deletions reach it and its own sessions stay"
+grep -q local_live "$SB/archived-sessions.idx" && pass "its archive index is rebuilt" || bad "its archive index is rebuilt"
+out=$("$BIN" sync --background 2>&1); expect "background sync is idempotent" " 0 changes copied" "$out"
+
 out=$("$BIN" usage 2>&1)
 if grep -qE "No saved claude.ai session|organization id|Decryption|not v10" <<<"$out"; then
     bad "usage decrypts saved cookies"; echo "$out" | sed 's/^/     | /'

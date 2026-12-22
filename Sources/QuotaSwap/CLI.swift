@@ -15,6 +15,7 @@ enum CLI {
       quotaswap add                  sign Claude out locally to add another account
       quotaswap rename OLD NEW       change a saved account's short name
       quotaswap sync [--dry-run]     merge Code session lists across accounts
+      quotaswap sync --background    update the other accounts' lists without closing Claude
       quotaswap autostart [on|off]   show or change whether QuotaSwap opens at login
       quotaswap git-history [on|off] show or change the Git history button in Claude Code
       quotaswap claude-command       which account the claude command in Terminal uses
@@ -57,6 +58,9 @@ enum CLI {
                 guard CLILogin.isOn else { throw QSError("Switching the claude command is off; turn it on with: quotaswap claude-command on") }
                 try CLILogin.switchTo(target, log: log)
                 print(describeCommand() ?? "claude command: not signed in on this Mac")
+            case ("sync", 2) where args[1] == "--background":
+                try SelfCheck.requirePassing()
+                try SessionSync.runInBackground(log: log)
             case ("sync", 1), ("sync", 2):
                 let dryRun = args.count == 2 && args[1] == "--dry-run"
                 if args.count == 2 && !dryRun { print(help); return 2 }

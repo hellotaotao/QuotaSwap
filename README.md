@@ -5,7 +5,7 @@ A macOS menu bar app for people who use more than one Claude account in the Clau
 **Website:** [quotaswap.taotao.au](https://quotaswap.taotao.au), with a clickable preview of the menu.
 
 - **One-click account switching.** No signing out, no browser sign-in. QuotaSwap keeps a local snapshot of each account's login and swaps them.
-- **Your Code sessions follow you.** The desktop app keeps a separate Code session list per account. QuotaSwap merges those lists when you switch, so every account shows every session, with its full history.
+- **Your Code sessions follow you.** The desktop app keeps a separate Code session list per account. QuotaSwap merges those lists every five minutes and when you switch, so every account shows every session, with its full history.
 - **The `claude` command switches too.** Switching also signs the `claude` command in Terminal in to the same account. Each account signs in to it once (`claude auth login`), and QuotaSwap keeps that sign-in from then on.
 - **Usage for every account, with pace.** Each account shows its 5-hour and weekly usage and when each resets. A tick on the bar marks how much of the window has passed. The bar turns red when you are using faster than the clock, yellow when you are on pace, and green when you are behind it.
 - **Git history beside your Code chat.** QuotaSwap adds a Git history button above the prompt in Claude Code. It opens the project's commits in a pane next to the chat: click a commit for its message and changed files, click a file for its diff. Untick **Show Git history button in Claude** in the menu and the button leaves every open session within seconds.
@@ -56,6 +56,8 @@ QuotaSwap relies on undocumented details of the Claude desktop app. That is why 
 
 **Switching** quits Claude, saves the current account's latest login (tokens rotate, so the snapshot is refreshed every time you leave an account), merges the Code session lists, restores the target account's login, and reopens Claude. Running chats and Code sessions stop when Claude quits; QuotaSwap asks before it does that.
 
+**Between switches**, the menu bar app copies new, changed and deleted Code session entries to your other accounts' lists every five minutes. It doesn't write to the signed-in account's list, so Claude stays open.
+
 **The `claude` command** can't share a sign-in with the desktop app: refreshing a token retires the one before it, so each would keep signing the other out. So each account signs in to the command once, separately. Whenever you open the menu, QuotaSwap copies the command's current sign-in into its own keychain item for that account, which keeps refreshed tokens. A switch puts the target account's copy back. `claude` sessions that are already running move to the new account the next time they renew their sign-in; new ones start on it. QuotaSwap reads and writes these keychain items with `/usr/bin/security`, the same tool Claude Code uses, so macOS doesn't ask for permission.
 
 **Usage** comes from the same endpoint claude.ai uses for its usage page, called with each account's saved session cookie. Nothing is refreshed or rotated, so checking usage never invalidates a saved login.
@@ -79,6 +81,7 @@ quotaswap save [NAME]          save the signed-in account
 quotaswap add                  sign Claude out locally to add another account
 quotaswap rename OLD NEW       change a saved account's short name
 quotaswap sync [--dry-run]     merge Code session lists across accounts
+quotaswap sync --background    update the other accounts' lists without closing Claude
 quotaswap autostart [on|off]   show or change whether QuotaSwap opens at login
 quotaswap git-history [on|off] show or change the Git history button in Claude Code
 quotaswap claude-command       which account the claude command in Terminal uses

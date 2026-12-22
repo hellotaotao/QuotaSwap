@@ -3,7 +3,8 @@ import Foundation
 /// Merges the desktop app's per-account Code session lists, so every account
 /// shows every session. Transcripts live in ~/.claude/projects and are shared
 /// already; only the small index files under claude-code-sessions differ.
-/// Must run while Claude is closed.
+/// `run` writes every list, so Claude must be closed. `runInBackground` leaves the signed-in
+/// account's list alone, so it can run while Claude is open.
 enum SessionSync {
     struct Op {
         enum Kind: String { case tomb, delete, add, update }
@@ -70,6 +71,41 @@ enum SessionSync {
         return ops
     }
 
+    private static let lock = NSLock()
+
+    /// Brings the other accounts' lists up to date with the signed-in one. Claude only works
+    /// with the signed-in account's list, which is read here and never written. No backup:
+    /// a run every few minutes would push the ones made before a switch out of the last 20.
+    static func runInBackground(root: String = Env.sessionsRoot, log: Log) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        // Read under the lock: a switch may have finished while this run waited.
+        guard let cfg = FS.readObject(Env.config), ClaudeConfig.isSignedIn(cfg),
+              let current = cfg["lastKnownAccountUuid"] as? String, isUUID(current) else {
+            log("sessions: not signed in, nothing synced")
+            return
+        }
+        let live = root + "/" + current + "/"
+        // An entry caught halfway through a write by Claude is not JSON yet; the next run gets it.
+        let ops = plan(stores(root: root)).filter { op in
+            guard !op.dst.hasPrefix(live) else { return false }
+            guard op.kind == .add || op.kind == .update, let src = op.src else { return true }
+            return FS.readObject(src) != nil
+        }
+        try apply(ops)
+        for store in Set(ops.map { ($0.dst as NSString).deletingLastPathComponent }) { try rebuildArchiveIndex(store) }
+        log("sessions: \(ops.count) changes copied to the other accounts")
+    }
+
+    private static func apply(_ ops: [Op]) throws {
+        for op in ops {
+            switch op.kind {
+            case .delete: try FS.remove(op.dst)
+            default: try FS.copyReplacing(op.src!, op.dst)
+            }
+        }
+    }
+
     static func rebuildArchiveIndex(_ store: String) throws {
         let archived = localFiles(store).compactMap { path -> String? in
             guard let obj = FS.readObject(path), obj["isArchived"] as? Bool == true else { return nil }
@@ -92,6 +128,8 @@ enum SessionSync {
     }
 
     static func run(root: String = Env.sessionsRoot, dryRun: Bool, log: Log) throws {
+        lock.lock()
+        defer { lock.unlock() }
         let stores = stores(root: root)
         guard stores.count >= 2 else {
             throw QSError("found \(stores.count) account session list(s); need at least 2")
@@ -106,12 +144,7 @@ enum SessionSync {
         }
         guard !ops.isEmpty else { return }
         log("backup: \(try backup(root: root))")
-        for op in ops {
-            switch op.kind {
-            case .delete: try FS.remove(op.dst)
-            default: try FS.copyReplacing(op.src!, op.dst)
-            }
-        }
+        try apply(ops)
         for store in stores { try rebuildArchiveIndex(store) }
         log("sessions now: \(stores.map { String(localFiles($0).count) }.joined(separator: " / "))")
     }

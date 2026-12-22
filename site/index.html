@@ -74,7 +74,7 @@
       </div>
       <div class="feature">
         <h3>Keep your Code sessions</h3>
-        <p>The Claude desktop app gives each account its own list of Code sessions. QuotaSwap merges the lists every time you switch, so a session you started on one account is right there on the other, with its whole history.</p>
+        <p>The Claude desktop app gives each account its own list of Code sessions. QuotaSwap merges the lists every five minutes and every time you switch, so a session you started on one account is right there on the other, with its whole history.</p>
       </div>
       <div class="feature">
         <h3>See every account's usage</h3>
@@ -145,7 +145,7 @@
         </thead>
         <tbody>
           <tr><td>A saved login for each account, still encrypted by Claude</td><td><code>~/Library/Application Support/Claude-accounts</code></td></tr>
-          <tr><td>Each account's list of Code sessions, merged on every switch</td><td><code>~/Library/Application Support/Claude/claude-code-sessions</code></td></tr>
+          <tr><td>Each account's list of Code sessions, merged every five minutes and on every switch</td><td><code>~/Library/Application Support/Claude/claude-code-sessions</code></td></tr>
           <tr><td>Session transcripts, shared by all accounts and never modified</td><td><code>~/.claude/projects</code></td></tr>
           <tr><td>A copy of each account's sign-in to the <code>claude</code> command</td><td>Login keychain, "QuotaSwap: claude command sign-in"</td></tr>
           <tr><td>The <code>claude</code> command's current sign-in; MCP server sign-ins in the same item are left alone</td><td>Login keychain, "Claude Code-credentials"</td></tr>

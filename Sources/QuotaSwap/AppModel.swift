@@ -46,7 +46,10 @@ final class AppModel: ObservableObject {
     init() {
         refresh(force: true)
         timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refresh(force: true) }
+            Task { @MainActor in
+                self?.refresh(force: true)
+                self?.syncOtherAccounts()
+            }
         }
     }
 
@@ -81,6 +84,25 @@ final class AppModel: ObservableObject {
         failedChecks = failed
         selfCheckRunning = false
     }
+
+    private var syncRunning = false
+
+    /// Keeps the other accounts' Code session lists current between switches. Claude stays open.
+    private func syncOtherAccounts() {
+        guard busy == nil, !syncRunning else { return }
+        syncRunning = true
+        Task.detached { [weak self] in
+            do {
+                try SelfCheck.requirePassing()
+                try SessionSync.runInBackground(log: { NSLog("QuotaSwap: %@", $0) })
+            } catch {
+                NSLog("QuotaSwap: background session sync skipped: %@", error.localizedDescription)
+            }
+            await self?.syncFinished()
+        }
+    }
+
+    private func syncFinished() { syncRunning = false }
 
     private var commandRunning = false
 
