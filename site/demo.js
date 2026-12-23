@@ -1,6 +1,9 @@
 // Interactive preview of the QuotaSwap menu. Mirrors the app's layout and
 // pace rule: red when usage leads elapsed time by more than 5 points,
-// green when it trails by more than 5, yellow in between.
+// green when it trails by more than 5, yellow in between. The menu bar label
+// mirrors MenuBarGauge.swift.
+
+const VERSION = "0.4.0";
 
 const HOUR = 3600;
 const WINDOWS = { five: 5 * HOUR, week: 7 * 24 * HOUR };
@@ -16,7 +19,7 @@ const state = { current: "a", pending: null, busy: null, openAtLogin: false, swi
 
 const panel = document.getElementById("panel");
 const statusItem = document.getElementById("status-item");
-const statusText = document.getElementById("status-text");
+const statusGauge = document.getElementById("status-gauge");
 const hint = document.getElementById("panel-hint");
 
 function pace(used, elapsed) {
@@ -48,6 +51,27 @@ function bar(label, window, length) {
     </div>`;
 }
 
+// Same geometry as MenuBarGauge.image, in points, on a dark menu bar.
+function gauge(a) {
+  const barX = 52, barWidth = 24, barHeight = 3.5;
+  const rows = [["5h", a.five], ["Wk", a.week]].map(([title, w], i) => {
+    const mid = 0.5 + 10.5 * (i + 0.5);
+    const color = w.used >= 100 ? "#ff453a" : pace(w.used, w.elapsed) === "over" ? "#ff9f0a" : "#fff";
+    const fill = w.used > 0 ? Math.max(barHeight, barWidth * Math.min(w.used, 100) / 100) : 0;
+    const rect = (width, attrs) =>
+      `<rect x="${barX}" y="${mid - barHeight / 2}" width="${width}" height="${barHeight}" rx="${barHeight / 2}" ${attrs}/>`;
+    const tickX = w.elapsed === null ? null
+      : Math.min(Math.max(barX + barWidth * w.elapsed - 0.6, barX), barX + barWidth - 1.2);
+    return `
+      <text x="0" y="${mid + 3.35}" fill="#fff" fill-opacity=".6">${title}</text>
+      <text x="${barX - 4}" y="${mid + 3.35}" fill="${color}" text-anchor="end">${w.used}%</text>
+      ${rect(barWidth, 'fill="#fff" fill-opacity=".28"')}
+      ${rect(fill, `fill="${color}"`)}
+      ${tickX === null ? "" : `<rect x="${tickX}" y="${mid - 3.75}" width="1.2" height="7.5" fill="#fff"/>`}`;
+  });
+  return `<svg class="gauge" viewBox="0 0 76 22" width="76" height="22" aria-hidden="true">${rows.join("")}</svg>`;
+}
+
 function account(a) {
   const current = a.id === state.current;
   const action = !current && !state.pending && !state.busy
@@ -77,7 +101,7 @@ function render(focusSelector) {
   const busy = state.busy
     ? `<div class="p-busy"><span class="spinner" aria-hidden="true"></span>Switching to ${state.busy} ...</div>` : "";
   panel.innerHTML = `
-    <div class="p-header"><span class="p-title">QuotaSwap</span><span class="p-updated">Updated just now ↻</span></div>
+    <div class="p-header"><span class="p-title">QuotaSwap</span><span class="p-version">v${VERSION}</span><span class="p-updated">Updated just now ↻</span></div>
     ${accounts.map(account).join("")}
     ${busy}
     <label class="p-login"><input type="checkbox" data-login${state.openAtLogin ? " checked" : ""}>Open at login</label>
@@ -85,7 +109,8 @@ function render(focusSelector) {
     <label class="p-option"><input type="checkbox" data-git-history${state.gitHistory ? " checked" : ""}>Show Git history button in Claude</label>
     <div class="p-footer"><span>Add account…</span><span>Quit</span></div>`;
   const current = accounts.find((a) => a.id === state.current);
-  statusText.textContent = `5h ${current.five.used}% · Wk ${current.week.used}%`;
+  statusGauge.innerHTML = gauge(current);
+  statusItem.setAttribute("aria-label", `QuotaSwap menu. 5h ${current.five.used}% used, Week ${current.week.used}% used`);
   if (focusSelector) panel.querySelector(focusSelector)?.focus();
 }
 

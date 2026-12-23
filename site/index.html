@@ -33,7 +33,7 @@
       <div class="menubar-right">
         <button class="status-item" id="status-item" aria-expanded="true" aria-controls="panel"
                 aria-label="QuotaSwap menu, signed-in account usage">
-          <span id="status-text">5h 42% · Wk 26%</span>
+          <span id="status-gauge"></span>
         </button>
         <svg class="glyph" viewBox="0 0 20 14" aria-hidden="true"><path d="M10 13.2 6.8 9.6a4.6 4.6 0 0 1 6.4 0L10 13.2Zm-5.6-6a8 8 0 0 1 11.2 0l1.7-1.9a10.6 10.6 0 0 0-14.6 0l1.7 1.9Z" fill="currentColor"/></svg>
         <svg class="glyph" viewBox="0 0 26 13" aria-hidden="true"><rect x="0.75" y="0.75" width="21.5" height="11.5" rx="3.2" fill="none" stroke="currentColor" stroke-width="1.2" opacity=".55"/><rect x="2.6" y="2.6" width="15" height="7.8" rx="1.8" fill="currentColor"/><path d="M23.8 4.6v3.8c.9-.3 1.4-1 1.4-1.9s-.5-1.6-1.4-1.9Z" fill="currentColor" opacity=".55"/></svg>
@@ -78,7 +78,7 @@
       </div>
       <div class="feature">
         <h3>See every account's usage</h3>
-        <p>Each account shows how much of its 5-hour and weekly limit is used and when each resets, refreshed every five minutes. The menu bar shows the account you're signed in to, so you know when it's time to switch.</p>
+        <p>Each account shows how much of its 5-hour and weekly limit is used and when each resets, refreshed every five minutes. The menu bar shows both limits as small bars for the account you're signed in to. They turn orange when you're using a limit faster than time passes and red when it's used up.</p>
       </div>
       <div class="feature">
         <h3>The <code>claude</code> command comes along</h3>
@@ -86,7 +86,7 @@
       </div>
       <div class="feature">
         <h3>Git history beside your Code chat</h3>
-        <p>QuotaSwap adds a Git history button above the prompt in Claude Code. It opens the project's commits in a pane next to the chat: click a commit for its message and changed files, click a file for its diff. Untick <em>Show Git history button in Claude</em> in the menu and the button leaves every open session within seconds.</p>
+        <p>QuotaSwap adds a Git history button above the prompt in Claude Code. It opens a pane next to the chat with your uncommitted changes at the top and the project's commits below: click a commit for its message and changed files, click a file for its diff. Untick <em>Show Git history button in Claude</em> in the menu and the button leaves every open session within seconds.</p>
       </div>
     </section>
 

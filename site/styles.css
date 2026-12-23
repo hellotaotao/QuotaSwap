@@ -74,10 +74,14 @@ code { font-family: var(--mono); font-size: 0.86em; }
   color: #fff;
   background: transparent;
   border: 0;
-  padding: 4px 8px;
+  padding: 1px 8px;
+  min-width: 92px;
+  min-height: 24px;
   border-radius: 5px;
   cursor: pointer;
 }
+.status-item #status-gauge, .gauge { display: block; }
+.gauge text { font: 500 9.5px var(--system); font-variant-numeric: tabular-nums; }
 .status-item[aria-expanded="true"] { background: rgba(255, 255, 255, 0.22); }
 
 .glyph { height: 13px; width: auto; color: #fff; }
@@ -190,9 +194,10 @@ h1 {
   text-align: right;
 }
 
-.p-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+.p-header { display: flex; gap: 8px; align-items: baseline; margin-bottom: 10px; }
 .p-title { font-weight: 700; font-size: 14px; }
-.p-updated { font-size: 11px; color: #86868b; }
+.p-version { font-size: 11px; color: #86868b; }
+.p-updated { margin-left: auto; font-size: 11px; color: #86868b; }
 .clock-icon { width: 10px; height: 10px; margin-right: 3px; vertical-align: -1px; }
 
 .p-account {

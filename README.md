@@ -8,9 +8,9 @@ A macOS menu bar app for people who use more than one Claude account in the Clau
 - **Your Code sessions follow you.** The desktop app keeps a separate Code session list per account. QuotaSwap merges those lists every five minutes and when you switch, so every account shows every session, with its full history.
 - **The `claude` command switches too.** Switching also signs the `claude` command in Terminal in to the same account. Each account signs in to it once (`claude auth login`), and QuotaSwap keeps that sign-in from then on.
 - **Usage for every account, with pace.** Each account shows its 5-hour and weekly usage and when each resets. A tick on the bar marks how much of the window has passed. The bar turns red when you are using faster than the clock, yellow when you are on pace, and green when you are behind it.
-- **Git history beside your Code chat.** QuotaSwap adds a Git history button above the prompt in Claude Code. It opens the project's commits in a pane next to the chat: click a commit for its message and changed files, click a file for its diff. Untick **Show Git history button in Claude** in the menu and the button leaves every open session within seconds.
+- **Git history beside your Code chat.** QuotaSwap adds a Git history button above the prompt in Claude Code. It opens a pane next to the chat with your uncommitted changes at the top and the project's commits below: click a commit for its message and changed files, click a file for its diff. Untick **Show Git history button in Claude** in the menu and the button leaves every open session within seconds.
 
-The menu bar shows the signed-in account's usage, for example `5h 42% · Wk 26%`.
+The menu bar shows the signed-in account's 5-hour and weekly usage as two small bars, each with its percentage and a tick for the time passed. A bar turns orange when you are using faster than the clock and red when the limit is used up.
 
 Not affiliated with or endorsed by Anthropic. Use it within Anthropic's terms for your plans.
 
