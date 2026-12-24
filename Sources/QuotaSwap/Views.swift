@@ -83,6 +83,7 @@ struct MenuContent: View {
                     .font(.callout)
                     .help("A button above Claude Code's prompt that opens the project's commit history beside the chat")
             }
+            typeAloudLink
             footer
         }
         .padding(14)
@@ -120,6 +121,13 @@ struct MenuContent: View {
         UnsavedNotice(account: account, confirming: model.pending == .save,
                       disabled: model.blocked || model.busy != nil,
                       ask: { model.pending = .save }, confirm: { model.perform(.save) }, cancel: { model.pending = nil })
+    }
+
+    private var typeAloudLink: some View {
+        Link("Dictate your prompts with TypeAloud ↗",
+             destination: URL(string: "https://typealoud.app/?utm_source=quotaswap&utm_medium=app")!)
+            .font(.caption)
+            .help("Free voice typing for your Mac, from the maker of QuotaSwap")
     }
 
     private var footer: some View {
