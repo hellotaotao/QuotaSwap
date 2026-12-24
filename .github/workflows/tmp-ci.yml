@@ -1,0 +1,11 @@
+name: tmp compile check
+on:
+  push:
+    branches: [tmp/typealoud-ci]
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build
+      - run: swift build -c release --arch arm64 --arch x86_64

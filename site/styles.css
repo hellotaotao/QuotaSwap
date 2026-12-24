@@ -391,6 +391,9 @@ main p { max-width: var(--measure); margin: 0 0 16px; }
 .faq details[open] summary::after { content: "−"; }
 .faq details p { color: var(--muted); margin: 0 0 20px; }
 
+main section.also { padding-top: clamp(40px, 5vw, 64px); }
+.also p { margin: 0; }
+
 .footer {
   max-width: var(--wide);
   margin: clamp(72px, 10vw, 128px) auto 0;
