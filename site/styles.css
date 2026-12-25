@@ -266,6 +266,8 @@ h1 {
 .p-option { display: flex; align-items: center; gap: 6px; padding-top: 6px; cursor: pointer; }
 .p-option input { margin: 0; accent-color: var(--accent); }
 
+.p-link { display: block; width: fit-content; padding-top: 8px; font-size: 11px; text-decoration: none; }
+
 .p-footer {
   display: flex; justify-content: space-between; align-items: center;
   padding-top: 8px; color: #6e6e73;
