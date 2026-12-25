@@ -208,8 +208,15 @@ struct AccountRow: View {
                     model.perform(.switchTo(row.id))
                 } cancel: { model.pending = nil }
             }
-            UsageBar(title: "5h", window: row.usage?.fiveHour, length: 5 * 3600, loaded: row.usage != nil)
-            UsageBar(title: "Week", window: row.usage?.sevenDay, length: 7 * 86400, loaded: row.usage != nil)
+            // SwiftUI skips a view whose inputs are unchanged, and a window's reset time stays the
+            // same until it resets. So the clock is an input too, or the time left would freeze.
+            TimelineView(.periodic(from: .now, by: 20)) { context in
+                let now = max(context.date, Date())
+                VStack(alignment: .leading, spacing: 6) {
+                    UsageBar(title: "5h", window: row.usage?.fiveHour, length: 5 * 3600, loaded: row.usage != nil, now: now)
+                    UsageBar(title: "Week", window: row.usage?.sevenDay, length: 7 * 86400, loaded: row.usage != nil, now: now)
+                }
+            }
             if let error = row.error {
                 Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
@@ -224,17 +231,18 @@ struct UsageBar: View {
     let window: UsageWindow?
     let length: TimeInterval
     let loaded: Bool
+    let now: Date
 
     var body: some View {
         HStack(spacing: 8) {
             Text(title).font(.caption).foregroundStyle(.secondary).frame(width: 34, alignment: .leading)
             if let value = window?.utilization {
-                let elapsed = elapsedFraction(resetsAt: window?.resetsAt, length: length)
+                let elapsed = elapsedFraction(resetsAt: window?.resetsAt, length: length, now: now)
                 PaceBar(used: min(max(value, 0), 100) / 100, elapsed: elapsed,
                         color: Pace(usedPercent: value, elapsed: elapsed).color)
                     .help(elapsed.map { "\(percent(value)) used, \(percent($0 * 100)) of the window elapsed" } ?? "\(percent(value)) used")
                 Text(percent(value)).font(.caption).monospacedDigit().frame(width: 34, alignment: .trailing)
-                ResetLabel(resetsAt: window?.resetsAt)
+                ResetLabel(resetsAt: window?.resetsAt, now: now)
             } else {
                 Text(loaded ? "not reported" : "—").font(.caption).foregroundStyle(.secondary)
                 Spacer()
@@ -266,10 +274,11 @@ struct WindowShadowRefresher: NSViewRepresentable {
 /// Time until the window resets, behind a clock so it reads as a time, not a button.
 struct ResetLabel: View {
     let resetsAt: Date?
+    let now: Date
 
     var body: some View {
         HStack(spacing: 3) {
-            if let left = shortDuration(until: resetsAt), let resetsAt {
+            if let left = shortDuration(until: resetsAt, now: now), let resetsAt {
                 Image(systemName: "clock")
                 Text(left).monospacedDigit()
                     .help("Resets in \(left) (\(resetsAt.formatted(.dateTime.weekday(.abbreviated).hour().minute())))")
@@ -452,7 +461,7 @@ enum PreviewRenderer {
         let view = VStack(alignment: .leading, spacing: 8) {
             Text("5h 23% · Wk 24%").monospacedDigit()
             ForEach(Array(samples.enumerated()), id: \.offset) { _, s in
-                UsageBar(title: s.0, window: s.1, length: s.2, loaded: true)
+                UsageBar(title: s.0, window: s.1, length: s.2, loaded: true, now: now)
             }
             HStack {
                 Text("bob@example.com").fontWeight(.medium)
