@@ -3,7 +3,7 @@
 // green when it trails by more than 5, yellow in between. The menu bar label
 // mirrors MenuBarGauge.swift.
 
-const VERSION = "0.4.1";
+const VERSION = "0.4.2";
 
 const HOUR = 3600;
 const WINDOWS = { five: 5 * HOUR, week: 7 * 24 * HOUR };
