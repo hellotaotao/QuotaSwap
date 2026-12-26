@@ -83,8 +83,9 @@ struct MenuContent: View {
                     .font(.callout)
                     .help("A button above Claude Code's prompt that opens the project's commit history beside the chat")
             }
-            typeAloudLink
             footer
+            Divider()
+            TypeAloudLink()
         }
         .padding(14)
         .frame(width: 340)
@@ -123,13 +124,6 @@ struct MenuContent: View {
                       ask: { model.pending = .save }, confirm: { model.perform(.save) }, cancel: { model.pending = nil })
     }
 
-    private var typeAloudLink: some View {
-        Link("Dictate your prompts with TypeAloud ↗",
-             destination: URL(string: "https://typealoud.app/?utm_source=quotaswap&utm_medium=app")!)
-            .font(.caption)
-            .help("Free voice typing for your Mac, from the maker of QuotaSwap")
-    }
-
     private var footer: some View {
         HStack {
             if model.pending == .add {
@@ -145,6 +139,32 @@ struct MenuContent: View {
             }
         }
         .buttonStyle(.borderless)
+    }
+}
+
+/// A quiet credit line for another app, kept below QuotaSwap's own controls so it doesn't
+/// read as one of them.
+struct TypeAloudLink: View {
+    @State private var hovering = false
+
+    private static let icon = Bundle.main.image(forResource: "TypeAloudIcon")
+
+    var body: some View {
+        Link(destination: URL(string: "https://typealoud.app/?utm_source=quotaswap&utm_medium=app")!) {
+            HStack(spacing: 5) {
+                if let icon = Self.icon {
+                    Image(nsImage: icon).resizable().frame(width: 13, height: 13)
+                }
+                Text("Also by the maker: TypeAloud, free voice typing ↗").underline(hovering)
+            }
+            .font(.caption)
+            .foregroundStyle(hovering ? Color.primary : Color.secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help("Open typealoud.app")
+        .frame(maxWidth: .infinity)
     }
 }
 
