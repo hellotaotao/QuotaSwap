@@ -266,12 +266,17 @@ h1 {
 .p-option { display: flex; align-items: center; gap: 6px; padding-top: 6px; cursor: pointer; }
 .p-option input { margin: 0; accent-color: var(--accent); }
 
-.p-link { display: block; width: fit-content; padding-top: 8px; font-size: 11px; text-decoration: none; }
-
 .p-footer {
   display: flex; justify-content: space-between; align-items: center;
   padding-top: 8px; color: #6e6e73;
 }
+.p-credit {
+  border-top: 0.5px solid rgba(0, 0, 0, 0.15);
+  margin-top: 10px; padding-top: 9px;
+  text-align: center; font-size: 11px;
+}
+.p-credit a { display: inline-flex; align-items: center; gap: 5px; color: #6e6e73; text-decoration: none; }
+.p-credit a:hover { color: #1d1d1f; text-decoration: underline; }
 
 /* On wide screens the panel hangs right under its menu bar item, as it does on a Mac. */
 @media (min-width: 1180px) {

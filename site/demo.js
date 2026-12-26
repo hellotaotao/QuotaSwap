@@ -3,7 +3,7 @@
 // green when it trails by more than 5, yellow in between. The menu bar label
 // mirrors MenuBarGauge.swift.
 
-const VERSION = "0.4.2";
+const VERSION = "0.4.3";
 
 const HOUR = 3600;
 const WINDOWS = { five: 5 * HOUR, week: 7 * 24 * HOUR };
@@ -107,8 +107,8 @@ function render(focusSelector) {
     <label class="p-login"><input type="checkbox" data-login${state.openAtLogin ? " checked" : ""}>Open at login</label>
     <label class="p-option"><input type="checkbox" data-switch-command${state.switchCommand ? " checked" : ""}>Switch the claude command too</label>
     <label class="p-option"><input type="checkbox" data-git-history${state.gitHistory ? " checked" : ""}>Show Git history button in Claude</label>
-    <a class="p-link" href="https://typealoud.app/?utm_source=quotaswap&amp;utm_medium=website">Dictate your prompts with TypeAloud ↗</a>
-    <div class="p-footer"><span>Add account…</span><span>Quit</span></div>`;
+    <div class="p-footer"><span>Add account…</span><span>Quit</span></div>
+    <div class="p-credit"><a href="https://typealoud.app/?utm_source=quotaswap&amp;utm_medium=website"><img src="typealoud-icon.png" width="13" height="13" alt="">Also by the maker: TypeAloud, free voice typing ↗</a></div>`;
   const current = accounts.find((a) => a.id === state.current);
   statusGauge.innerHTML = gauge(current);
   statusItem.setAttribute("aria-label", `QuotaSwap menu. 5h ${current.five.used}% used, Week ${current.week.used}% used`);
